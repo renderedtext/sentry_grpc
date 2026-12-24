@@ -17,8 +17,9 @@ defmodule Sentry.Grpc do
 
     if service do
       service.__rpc_calls__()
-      |> Enum.map(fn{fname_camel_atom, _, _} ->
-        fname_snake = snake_case(fname_camel_atom)
+      |> Enum.map(fn rpc_call ->
+        # gRPC 0.8 added a fourth element to these tuples
+        fname_snake = rpc_call |> elem(0) |> snake_case()
 
         quote do
           defoverridable [{unquote(fname_snake), 2}]
