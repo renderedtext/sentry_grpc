@@ -5,7 +5,7 @@ defmodule Sentry.Grpc.Mixfile do
     [
       app: :sentry_grpc,
       version: "0.1.0",
-      elixir: "~> 1.5",
+      elixir: "~> 1.11",
       start_permanent: Mix.env == :prod,
       deps: deps()
     ]
