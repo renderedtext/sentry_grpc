@@ -1,4 +1,8 @@
 defmodule Sentry.Grpc do
+  defmodule UncaughtError do
+    @moduledoc "Reported to Sentry when a gRPC handler exits or throws."
+    defexception [:message]
+  end
 
   defmacro __using__(opts) do
     quote do
@@ -56,15 +60,26 @@ defmodule Sentry.Grpc do
   catch
     kind, reason ->
       stacktrace = __STACKTRACE__
-      exception = Exception.normalize(kind, reason, stacktrace)
 
       Sentry.capture_exception(
-        exception,
-        stacktrace: stacktrace,
-        error_type: kind
+        %UncaughtError{message: describe(kind, reason)},
+        stacktrace: stacktrace
       )
 
       :erlang.raise(kind, reason, stacktrace)
   end
 
+  # Call arguments and thrown values can hold secrets, so they are left out.
+  defp describe(:exit, {reason, {mod, fun, args}})
+       when is_atom(mod) and is_atom(fun) and is_list(args) do
+    "exit: #{describe_reason(reason)} in #{Exception.format_mfa(mod, fun, length(args))}"
+  end
+
+  defp describe(:exit, reason), do: "exit: #{describe_reason(reason)}"
+  defp describe(:throw, _value), do: "throw"
+
+  defp describe_reason(reason) when is_atom(reason), do: inspect(reason)
+  defp describe_reason({reason, _details}) when is_atom(reason), do: inspect(reason)
+  defp describe_reason({%{__exception__: true} = e, _stacktrace}), do: inspect(e.__struct__)
+  defp describe_reason(_reason), do: "other reason"
 end

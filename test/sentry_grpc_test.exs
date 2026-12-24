@@ -47,6 +47,40 @@ defmodule Sentry.GrpcTest do
     end
   end
 
+  describe "capture/1" do
+    test "reports a throw without its value and passes it on" do
+      assert catch_throw(Sentry.Grpc.capture(fn -> throw("s3cret") end)) == "s3cret"
+
+      assert_received {:captured, %Sentry.Grpc.UncaughtError{message: "throw"}, opts}
+      assert [_ | _] = opts[:stacktrace]
+    end
+
+    test "reports a call timeout without the call's arguments and passes it on" do
+      {:ok, pid} = Agent.start_link(fn -> nil end)
+      :sys.suspend(pid)
+
+      assert {:timeout, {GenServer, :call, [^pid, "s3cret", 1]}} =
+               catch_exit(Sentry.Grpc.capture(fn -> GenServer.call(pid, "s3cret", 1) end))
+
+      assert_received {:captured, %Sentry.Grpc.UncaughtError{message: message}, _}
+      assert message == "exit: :timeout in GenServer.call/3"
+    end
+
+    test "names the reason of other exits without their details" do
+      for {reason, message} <- [
+            {:shutdown, "exit: :shutdown"},
+            {{:shutdown, "s3cret"}, "exit: :shutdown"},
+            {{%ArgumentError{message: "s3cret"}, []}, "exit: ArgumentError"},
+            {{{%ArgumentError{message: "s3cret"}, []}, {GenServer, :call, [1, 2, 3]}},
+             "exit: ArgumentError in GenServer.call/3"},
+            {%{password: "s3cret"}, "exit: other reason"}
+          ] do
+        assert catch_exit(Sentry.Grpc.capture(fn -> exit(reason) end)) == reason
+        assert_received {:captured, %Sentry.Grpc.UncaughtError{message: ^message}, _}
+      end
+    end
+  end
+
   test "raises when no service is given" do
     assert_raise RuntimeError, ":service not defined for Sentry.Grpc", fn ->
       Code.eval_string("defmodule NoService do use Sentry.Grpc, [] end")
